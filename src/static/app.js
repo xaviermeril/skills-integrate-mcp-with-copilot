@@ -3,6 +3,127 @@ document.addEventListener("DOMContentLoaded", () => {
   const activitySelect = document.getElementById("activity");
   const signupForm = document.getElementById("signup-form");
   const messageDiv = document.getElementById("message");
+  
+  // Auth elements
+  const loginBtn = document.getElementById("login-btn");
+  const logoutBtn = document.getElementById("logout-btn");
+  const loginModal = document.getElementById("login-modal");
+  const loginForm = document.getElementById("login-form");
+  const loginError = document.getElementById("login-error");
+  const userInfo = document.getElementById("user-info");
+  const usernameDisplay = document.getElementById("username-display");
+  const signupContainer = document.getElementById("signup-container");
+  const closeModal = document.querySelector(".close");
+  
+  // Auth state
+  let authToken = localStorage.getItem("authToken");
+  let currentUsername = localStorage.getItem("username");
+
+  // Check authentication status
+  async function checkAuth() {
+    if (authToken) {
+      try {
+        const response = await fetch("/auth/status", {
+          headers: { Authorization: authToken },
+        });
+        const data = await response.json();
+        
+        if (data.authenticated) {
+          showAuthenticatedUI();
+        } else {
+          clearAuth();
+        }
+      } catch (error) {
+        clearAuth();
+      }
+    }
+  }
+  
+  function showAuthenticatedUI() {
+    loginBtn.classList.add("hidden");
+    userInfo.classList.remove("hidden");
+    usernameDisplay.textContent = currentUsername;
+    signupContainer.classList.remove("hidden");
+  }
+  
+  function showUnauthenticatedUI() {
+    loginBtn.classList.remove("hidden");
+    userInfo.classList.add("hidden");
+    signupContainer.classList.add("hidden");
+  }
+  
+  function clearAuth() {
+    authToken = null;
+    currentUsername = null;
+    localStorage.removeItem("authToken");
+    localStorage.removeItem("username");
+    showUnauthenticatedUI();
+  }
+  
+  // Login modal handlers
+  loginBtn.addEventListener("click", () => {
+    loginModal.classList.remove("hidden");
+  });
+  
+  closeModal.addEventListener("click", () => {
+    loginModal.classList.add("hidden");
+    loginError.classList.add("hidden");
+  });
+  
+  window.addEventListener("click", (e) => {
+    if (e.target === loginModal) {
+      loginModal.classList.add("hidden");
+      loginError.classList.add("hidden");
+    }
+  });
+  
+  // Handle login
+  loginForm.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const username = document.getElementById("username").value;
+    const password = document.getElementById("password").value;
+    
+    try {
+      const response = await fetch("/login", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ username, password }),
+      });
+      
+      if (response.ok) {
+        const data = await response.json();
+        authToken = data.token;
+        currentUsername = data.username;
+        localStorage.setItem("authToken", authToken);
+        localStorage.setItem("username", currentUsername);
+        
+        loginModal.classList.add("hidden");
+        loginForm.reset();
+        loginError.classList.add("hidden");
+        showAuthenticatedUI();
+      } else {
+        loginError.textContent = "Invalid credentials";
+        loginError.classList.remove("hidden");
+      }
+    } catch (error) {
+      loginError.textContent = "Login failed. Please try again.";
+      loginError.classList.remove("hidden");
+      console.error("Login error:", error);
+    }
+  });
+  
+  // Handle logout
+  logoutBtn.addEventListener("click", async () => {
+    try {
+      await fetch("/logout", {
+        method: "POST",
+        headers: { Authorization: authToken },
+      });
+    } catch (error) {
+      console.error("Logout error:", error);
+    }
+    clearAuth();
+  });
 
   // Function to fetch activities from API
   async function fetchActivities() {
@@ -21,7 +142,11 @@ document.addEventListener("DOMContentLoaded", () => {
         const spotsLeft =
           details.max_participants - details.participants.length;
 
-        // Create participants HTML with delete icons instead of bullet points
+        // Create participants HTML with delete icons (only show if authenticated)
+        const deleteBtn = authToken 
+          ? `<button class="delete-btn" data-activity="${name}" data-email="{{email}}">❌</button>`
+          : '';
+        
         const participantsHTML =
           details.participants.length > 0
             ? `<div class="participants-section">
@@ -30,7 +155,7 @@ document.addEventListener("DOMContentLoaded", () => {
                 ${details.participants
                   .map(
                     (email) =>
-                      `<li><span class="participant-email">${email}</span><button class="delete-btn" data-activity="${name}" data-email="${email}">❌</button></li>`
+                      `<li><span class="participant-email">${email}</span>${authToken ? `<button class="delete-btn" data-activity="${name}" data-email="${email}">❌</button>` : ''}</li>`
                   )
                   .join("")}
               </ul>
@@ -56,10 +181,12 @@ document.addEventListener("DOMContentLoaded", () => {
         activitySelect.appendChild(option);
       });
 
-      // Add event listeners to delete buttons
-      document.querySelectorAll(".delete-btn").forEach((button) => {
-        button.addEventListener("click", handleUnregister);
-      });
+      // Add event listeners to delete buttons (only if authenticated)
+      if (authToken) {
+        document.querySelectorAll(".delete-btn").forEach((button) => {
+          button.addEventListener("click", handleUnregister);
+        });
+      }
     } catch (error) {
       activitiesList.innerHTML =
         "<p>Failed to load activities. Please try again later.</p>";
@@ -80,6 +207,7 @@ document.addEventListener("DOMContentLoaded", () => {
         )}/unregister?email=${encodeURIComponent(email)}`,
         {
           method: "DELETE",
+          headers: { Authorization: authToken },
         }
       );
 
@@ -124,6 +252,7 @@ document.addEventListener("DOMContentLoaded", () => {
         )}/signup?email=${encodeURIComponent(email)}`,
         {
           method: "POST",
+          headers: { Authorization: authToken },
         }
       );
 
@@ -156,5 +285,6 @@ document.addEventListener("DOMContentLoaded", () => {
   });
 
   // Initialize app
+  checkAuth();
   fetchActivities();
 });
